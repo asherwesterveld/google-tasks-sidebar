@@ -1,0 +1,51 @@
+{
+  "manifest_version": 2,
+  "name": "Google Tasks Sidebar (Themed + Tabs)",
+  "version": "1.0.0",
+  "description": "Google Tasks in the Firefox/Floorp sidebar with automatic system dark/light theme and a scrollable top bar for task lists.",
+  "homepage_url": "https://github.com/asherwesterveld/google-tasks-sidebar",
+  "icons": {
+    "48": "icons/icon.svg",
+    "96": "icons/icon.svg"
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "google-tasks-sidebar@asherwesterveld.github.io",
+      "strict_min_version": "140.0",
+      "data_collection_permissions": {
+        "required": ["none"]
+      }
+    }
+  },
+  "permissions": [
+    "https://tasks.google.com/*"
+  ],
+  "browser_action": {
+    "default_icon": "icons/icon.svg",
+    "default_title": "Toggle Google Tasks Sidebar"
+  },
+  "sidebar_action": {
+    "default_title": "Google Tasks",
+    "default_panel": "sidebar/sidebar.html",
+    "default_icon": "icons/icon.svg",
+    "open_at_install": false
+  },
+  "background": {
+    "scripts": ["background.js"]
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://tasks.google.com/*"
+      ],
+      "css": [
+        "content/theme.css"
+      ],
+      "js": [
+        "content/topbar.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": false
+    }
+  ]
+}

@@ -1,0 +1,176 @@
+/* ==========================================================================
+   Google Tasks Sidebar — System Dark/Light Theme & Top Bar Layout Support
+   Supports both tasks.google.com/tasks/ and tasks.google.com/embed/
+   ========================================================================== */
+
+:root {
+  color-scheme: light dark;
+  --gtasks-topbar-height: 42px;
+}
+
+/* Prevent white flash on initial load when system is in dark mode */
+@media (prefers-color-scheme: dark) {
+  html {
+    color-scheme: dark;
+  }
+
+  /* Only apply the smart dark-mode filter when Google itself rendered a light page
+     (e.g. /embed/ or /tasks/ when Google's own Appearance is set to Light). */
+  html.gtasks-ext-needs-dark-filter {
+    background-color: #1f1f1f !important;
+  }
+
+  html.gtasks-ext-needs-dark-filter body {
+    background-color: #1f1f1f !important;
+  }
+
+  html.gtasks-ext-needs-dark-filter body > :not(#gtasks-topbar-host) {
+    filter: invert(0.88) hue-rotate(180deg) contrast(1.06) brightness(1.04);
+  }
+
+  html.gtasks-ext-needs-dark-filter body > :not(#gtasks-topbar-host) img,
+  html.gtasks-ext-needs-dark-filter body > :not(#gtasks-topbar-host) picture,
+  html.gtasks-ext-needs-dark-filter body > :not(#gtasks-topbar-host) video,
+  html.gtasks-ext-needs-dark-filter body > :not(#gtasks-topbar-host) canvas {
+    filter: invert(1) hue-rotate(180deg) contrast(0.95);
+  }
+}
+
+@media (prefers-color-scheme: light) {
+  html {
+    color-scheme: light;
+  }
+}
+
+/* Reserve space at the top of the viewport for the scrollable task-list bar */
+html.gtasks-ext-has-topbar body {
+  box-sizing: border-box !important;
+  padding-top: var(--gtasks-topbar-height) !important;
+}
+
+html.gtasks-ext-has-topbar .gtasks-ext-app-root {
+  top: var(--gtasks-topbar-height) !important;
+  height: calc(100vh - var(--gtasks-topbar-height)) !important;
+  max-height: calc(100vh - var(--gtasks-topbar-height)) !important;
+}
+
+/* ---- /embed/ mode: collapse native "TASKS / <List> ▾" header ---- */
+html.gtasks-ext-has-topbar [data-gtasks-ext-hidden-header="true"],
+html.gtasks-ext-has-topbar [data-gtasks-ext-hidden-dropdown="true"] {
+  height: 0 !important;
+  min-height: 0 !important;
+  max-height: 0 !important;
+  padding-top: 0 !important;
+  padding-bottom: 0 !important;
+  margin-top: 0 !important;
+  margin-bottom: 0 !important;
+  border-top: 0 !important;
+  border-bottom: 0 !important;
+  overflow: hidden !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
+/* Hide the native dropdown menu & its surface wrapper while silently probing/switching lists */
+html.gtasks-ext-probing [role="menu"],
+html.gtasks-ext-probing [role="listbox"],
+html.gtasks-ext-probing div:has(> [role="menu"]),
+html.gtasks-ext-probing div:has(> [role="listbox"]) {
+  opacity: 0 !important;
+  transition: none !important;
+  animation: none !important;
+}
+
+/* ---- /tasks/ mode (sidebar width): hide Google's top banner & left drawer ---- */
+html.gtasks-ext-tasks-sidebar header,
+html.gtasks-ext-tasks-sidebar [role="banner"] {
+  display: none !important;
+}
+
+html.gtasks-ext-tasks-sidebar nav,
+html.gtasks-ext-tasks-sidebar [role="navigation"],
+html.gtasks-ext-tasks-sidebar aside,
+html.gtasks-ext-tasks-sidebar [data-gtasks-ext-hidden-nav="true"] {
+  position: fixed !important;
+  left: -9999px !important;
+  top: 0 !important;
+  width: 260px !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
+html.gtasks-ext-tasks-sidebar main,
+html.gtasks-ext-tasks-sidebar [role="main"] {
+  margin-left: 0 !important;
+  padding: 0 !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  height: calc(100vh - var(--gtasks-topbar-height)) !important;
+  overflow-x: hidden !important;
+  box-sizing: border-box !important;
+}
+
+/* Lock the multi-column board into a clean single-list full-width view */
+html.gtasks-ext-tasks-sidebar [data-gtasks-ext-board="true"] {
+  position: relative !important;
+  display: block !important;
+  overflow-x: hidden !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  padding: 8px !important;
+  margin: 0 !important;
+  box-sizing: border-box !important;
+}
+
+/* Keep inactive cards pre-laid-out at full width but hidden/collapsed so switching
+   to large lists (50–80+ tasks) doesn't trigger a full frame-tree rebuild stutter. */
+html.gtasks-ext-tasks-sidebar [data-gtasks-ext-hidden-card="true"] {
+  position: absolute !important;
+  top: 8px !important;
+  left: 8px !important;
+  right: 8px !important;
+  width: calc(100% - 16px) !important;
+  min-width: 0 !important;
+  max-width: calc(100% - 16px) !important;
+  height: 0 !important;
+  min-height: 0 !important;
+  max-height: 0 !important;
+  margin: 0 !important;
+  padding-top: 0 !important;
+  padding-bottom: 0 !important;
+  border: 0 !important;
+  overflow: hidden !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+  contain: strict !important;
+  z-index: -1 !important;
+}
+
+html.gtasks-ext-tasks-sidebar [data-gtasks-ext-active-card="true"] {
+  position: relative !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  margin: 0 !important;
+  visibility: visible !important;
+  pointer-events: auto !important;
+  contain: layout style !important;
+  box-sizing: border-box !important;
+  z-index: 1 !important;
+}
+
+/* Ensure our Shadow DOM host sits cleanly at the very top when active, and hides cleanly otherwise */
+html:not(.gtasks-ext-has-topbar) #gtasks-topbar-host {
+  display: none !important;
+}
+
+html.gtasks-ext-has-topbar #gtasks-topbar-host {
+  position: fixed !important;
+  top: 0 !important;
+  left: 0 !important;
+  right: 0 !important;
+  height: var(--gtasks-topbar-height) !important;
+  z-index: 2147483647 !important;
+  display: block !important;
+  filter: none !important;
+}
