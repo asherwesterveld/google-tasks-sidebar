@@ -296,7 +296,7 @@
     return false;
   }
 
-  function getCleanTextParts(root) {
+  function getCleanTextParts(root, ignoreVisibility = false) {
     if (!root) return [];
     const parts = [];
     const walk = (node) => {
@@ -308,7 +308,8 @@
       if (node.nodeType === Node.ELEMENT_NODE) {
         if (isIconElement(node)) return;
         const style = window.getComputedStyle(node);
-        if (style.display === "none" || style.visibility === "hidden") return;
+        if (style.display === "none") return;
+        if (!ignoreVisibility && style.visibility === "hidden") return;
         for (const child of node.childNodes) {
           walk(child);
         }
@@ -318,8 +319,8 @@
     return parts;
   }
 
-  function getCleanText(root) {
-    return getCleanTextParts(root).join(" ").replace(/\s+/g, " ").trim();
+  function getCleanText(root, ignoreVisibility = false) {
+    return getCleanTextParts(root, ignoreVisibility).join(" ").replace(/\s+/g, " ").trim();
   }
 
   function parseNameAndCount(el) {
@@ -489,13 +490,14 @@
 
     // Locate every "Add a task" / "Add a starred task" button inside main — cheap textContent pre-filter
     // avoids calling getComputedStyle() on hundreds of task buttons.
+    // Pass ignoreVisibility=true so cards hidden by our own [data-gtasks-ext-hidden-card] stay discoverable.
     const addButtons = Array.from(
       main.querySelectorAll('button, [role="button"]')
     ).filter((el) => {
       const raw = el.textContent || "";
       if (!/add a (starred )?task/i.test(raw)) return false;
       if (el.closest(`#${HOST_ID}`) || el.closest(`[${HIDDEN_NAV_ATTR}="true"]`)) return false;
-      return /^add a (starred )?task$/i.test(getCleanText(el));
+      return /^add a (starred )?task$/i.test(getCleanText(el, true));
     });
 
     if (addButtons.length === 0) {
@@ -552,7 +554,7 @@
 
     const cards = cardElements.map((cardEl) => {
       const heading = cardEl.querySelector('h1, h2, h3, [role="heading"]');
-      const title = heading ? getCleanText(heading) : "";
+      const title = heading ? getCleanText(heading, true) : "";
       return { el: cardEl, title };
     });
 
@@ -2201,7 +2203,10 @@
               cachedBoard &&
               cachedBoard.isConnected &&
               Array.from(cachedBoard.children).some(
-                (ch) => !ch.hasAttribute(ACTIVE_CARD_ATTR) && !ch.hasAttribute(HIDDEN_CARD_ATTR)
+                (ch) =>
+                  !ch.hasAttribute(ACTIVE_CARD_ATTR) &&
+                  !ch.hasAttribute(HIDDEN_CARD_ATTR) &&
+                  /add a (starred )?task/i.test(ch.textContent || "")
               );
             if (missingActive || boardChanged) {
               applySingleCardView(activeListName, true);
