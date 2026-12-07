@@ -32,6 +32,41 @@
     return `gtasks_ext_active_list_u${getCurrentAccountIndex()}`;
   }
 
+  function getTabOrderStorageKey() {
+    return `gtasks_ext_tab_order_u${getCurrentAccountIndex()}`;
+  }
+
+  function loadSavedTabOrder() {
+    try {
+      const raw = window.localStorage.getItem(getTabOrderStorageKey());
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function saveTabOrder(orderedNames) {
+    try {
+      window.localStorage.setItem(getTabOrderStorageKey(), JSON.stringify(orderedNames));
+    } catch (_) {
+      // ignore
+    }
+  }
+
+  function applySavedTabOrder(rawLists) {
+    const saved = loadSavedTabOrder();
+    if (!saved.length) return rawLists;
+    const rank = new Map(saved.map((name, i) => [name, i]));
+    return [...rawLists].sort((a, b) => {
+      const ra = rank.has(a.name) ? rank.get(a.name) : Number.MAX_SAFE_INTEGER;
+      const rb = rank.has(b.name) ? rank.get(b.name) : Number.MAX_SAFE_INTEGER;
+      if (ra !== rb) return ra - rb;
+      return a.index - b.index;
+    });
+  }
+
   let shadowRoot = null;
   let tabsContainer = null;
   let scrollWrapper = null;
@@ -696,7 +731,7 @@
       }
     }
 
-    lists = discovered;
+    lists = applySavedTabOrder(discovered);
     observeTasksNav(nav);
 
     if (isSidebarWidth()) {
@@ -704,7 +739,7 @@
       document.documentElement.classList.add("gtasks-ext-tasks-sidebar");
       ensureTopBarMounted();
       updateAccountButtonAvatar();
-      if (!isLiveUpdate || !updateTabCountsInPlace(discovered)) {
+      if (!isLiveUpdate || !updateTabCountsInPlace(lists)) {
         renderTabs();
       }
       if (!isLiveUpdate) {
@@ -1100,8 +1135,8 @@
       await closeOpenMenu(trigger);
 
       if (discovered.length > 0) {
-        lists = discovered;
-        activeListName = detectedActive || triggerText || discovered[0].name;
+        lists = applySavedTabOrder(discovered);
+        activeListName = detectedActive || triggerText || lists[0].name;
         hideNativeHeader(trigger);
         observeTrigger(trigger);
         ensureTopBarMounted();
@@ -1478,6 +1513,18 @@
           background: var(--tab-active-bg);
           color: var(--tab-active-text);
           font-weight: 600;
+        }
+
+        .tab.dragging {
+          opacity: 0.45;
+        }
+
+        .tab.drop-before {
+          box-shadow: inset 2px 0 0 0 var(--tab-active-text);
+        }
+
+        .tab.drop-after {
+          box-shadow: inset -2px 0 0 0 var(--tab-active-text);
         }
 
         .tab svg {
@@ -1971,6 +2018,31 @@
     }
   }
 
+  let draggedListName = null;
+
+  function clearDropIndicators() {
+    if (!tabsContainer) return;
+    for (const el of tabsContainer.children) {
+      el.classList.remove("drop-before", "drop-after", "dragging");
+    }
+  }
+
+  function reorderListTab(fromName, toName, placeAfter) {
+    if (!fromName || !toName || fromName === toName) return;
+    const fromIdx = lists.findIndex((l) => l.name === fromName);
+    if (fromIdx === -1) return;
+    const [moved] = lists.splice(fromIdx, 1);
+    let toIdx = lists.findIndex((l) => l.name === toName);
+    if (toIdx === -1) {
+      lists.splice(fromIdx, 0, moved);
+      return;
+    }
+    if (placeAfter) toIdx += 1;
+    lists.splice(toIdx, 0, moved);
+    saveTabOrder(lists.map((l) => l.name));
+    renderTabs();
+  }
+
   function renderTabs() {
     if (!tabsContainer) return;
     tabsContainer.replaceChildren();
@@ -1981,6 +2053,7 @@
       const btn = document.createElement("button");
       btn.className = "tab";
       btn.dataset.listName = list.name;
+      btn.draggable = true;
       btn.setAttribute("role", "tab");
       const isActive = list.name === activeListName;
       btn.setAttribute("aria-selected", isActive ? "true" : "false");
@@ -2009,9 +2082,48 @@
         btn.appendChild(countSpan);
       }
 
-      btn.title = list.count ? `${list.name} (${list.count})` : list.name;
+      btn.title = list.count ? `${list.name} (${list.count}) — drag to reorder` : `${list.name} — drag to reorder`;
       btn.addEventListener("click", () => {
         switchToList(list);
+      });
+
+      btn.addEventListener("dragstart", (e) => {
+        draggedListName = list.name;
+        btn.classList.add("dragging");
+        if (e.dataTransfer) {
+          e.dataTransfer.effectAllowed = "move";
+          e.dataTransfer.setData("text/plain", list.name);
+        }
+      });
+
+      btn.addEventListener("dragover", (e) => {
+        if (!draggedListName || draggedListName === list.name) return;
+        e.preventDefault();
+        if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+        const rect = btn.getBoundingClientRect();
+        const isRightHalf = e.clientX > rect.left + rect.width / 2;
+        btn.classList.toggle("drop-after", isRightHalf);
+        btn.classList.toggle("drop-before", !isRightHalf);
+      });
+
+      btn.addEventListener("dragleave", () => {
+        btn.classList.remove("drop-before", "drop-after");
+      });
+
+      btn.addEventListener("drop", (e) => {
+        if (!draggedListName || draggedListName === list.name) return;
+        e.preventDefault();
+        const rect = btn.getBoundingClientRect();
+        const placeAfter = e.clientX > rect.left + rect.width / 2;
+        const fromName = draggedListName;
+        draggedListName = null;
+        clearDropIndicators();
+        reorderListTab(fromName, list.name, placeAfter);
+      });
+
+      btn.addEventListener("dragend", () => {
+        draggedListName = null;
+        clearDropIndicators();
       });
 
       tabsContainer.appendChild(btn);

@@ -7,7 +7,8 @@ A lightweight Firefox / Floorp sidebar extension for Google Tasks that:
 - Replaces Google Tasks' left drawer / dropdown with a **horizontally scrollable top tab bar**:
   - Instant single-list switching with zero horizontal board scrolling or stutter
   - Live task-count badges that update automatically as you add or complete tasks
-  - Remembers your last active task list per Google account across reloads
+  - Remembers your last active task list and custom tab order per Google account across reloads
+  - Drag-and-drop tabs in the top bar to reorder your task lists
   - Mouse-wheel horizontal scrolling, overflow fade hints, and keyboard arrow-key navigation
   - Quick **`+`** New List, **`↻`** Refresh, and **Google Account Switcher** buttons (switch between `/u/0`, `/u/1`, etc. or open Google's Account Chooser in-place)
 - Automatically stays out of the way in wide desktop tabs (`> 1000px`) and in Gmail/Calendar iframes (`all_frames: false`).
