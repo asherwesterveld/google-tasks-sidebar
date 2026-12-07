@@ -14,16 +14,29 @@
   const BOARD_ATTR = "data-gtasks-ext-board";
   const ACTIVE_CARD_ATTR = "data-gtasks-ext-active-card";
   const HIDDEN_CARD_ATTR = "data-gtasks-ext-hidden-card";
-  const ACTIVE_LIST_STORAGE_KEY = "gtasks_ext_active_list";
   const SIDEBAR_MAX_WIDTH = 1000;
 
   const isEmbedMode = () => window.location.pathname.startsWith("/embed");
   const isTasksWebAppMode = () => !isEmbedMode();
   const isSidebarWidth = () => window.innerWidth <= SIDEBAR_MAX_WIDTH;
 
+  function getCurrentAccountIndex() {
+    const pathMatch = window.location.pathname.match(/\/u\/(\d+)(\/|$)/);
+    if (pathMatch) return parseInt(pathMatch[1], 10);
+    const param = new URLSearchParams(window.location.search).get("authuser");
+    if (param && /^\d+$/.test(param)) return parseInt(param, 10);
+    return 0;
+  }
+
+  function getActiveListStorageKey() {
+    return `gtasks_ext_active_list_u${getCurrentAccountIndex()}`;
+  }
+
   let shadowRoot = null;
   let tabsContainer = null;
   let scrollWrapper = null;
+  let accountBtn = null;
+  let accountMenu = null;
   let lists = []; // [{ name, count, isStarred, index, checkboxEl?, navEl? }]
   let activeListName = "";
   let isBusy = false;
@@ -41,7 +54,7 @@
   function saveActiveList(name) {
     if (!name) return;
     try {
-      window.localStorage.setItem(ACTIVE_LIST_STORAGE_KEY, name);
+      window.localStorage.setItem(getActiveListStorageKey(), name);
     } catch (_) {
       // ignore storage errors in restricted contexts
     }
@@ -49,10 +62,51 @@
 
   function loadSavedActiveList() {
     try {
-      return window.localStorage.getItem(ACTIVE_LIST_STORAGE_KEY) || "";
+      return window.localStorage.getItem(getActiveListStorageKey()) || "";
     } catch (_) {
       return "";
     }
+  }
+
+  function getGoogleAccountInfo() {
+    const accountEl = document.querySelector(
+      'a[aria-label*="Google Account"], button[aria-label*="Google Account"]'
+    );
+    let name = "";
+    let email = "";
+    let avatarUrl = "";
+
+    if (accountEl) {
+      const label = accountEl.getAttribute("aria-label") || "";
+      // Format: "Google Account: Name (email@example.com)" or "Google Account: Name\n(email@example.com)"
+      const emailMatch = label.match(/\(([^)@\s]+@[^)\s]+)\)/);
+      if (emailMatch) email = emailMatch[1];
+      const nameMatch = label.match(/Google Account:\s*([^\n(]+)/i);
+      if (nameMatch) name = nameMatch[1].trim();
+
+      const img = accountEl.querySelector("img");
+      if (img && img.src && /^https?:\/\//i.test(img.src)) {
+        avatarUrl = img.src;
+      }
+    }
+
+    return { name, email, avatarUrl, index: getCurrentAccountIndex() };
+  }
+
+  function switchToAccountIndex(idx) {
+    const targetUrl = isEmbedMode()
+      ? `https://tasks.google.com/u/${idx}/embed/?origin=https://calendar.google.com&fullWidth=1`
+      : `https://tasks.google.com/u/${idx}/tasks/`;
+    window.location.href = targetUrl;
+  }
+
+  function openGoogleAccountChooser() {
+    const continueUrl = encodeURIComponent(
+      isEmbedMode()
+        ? "https://tasks.google.com/embed/?origin=https://calendar.google.com&fullWidth=1"
+        : "https://tasks.google.com/tasks/"
+    );
+    window.location.href = `https://accounts.google.com/AccountChooser?continue=${continueUrl}`;
   }
 
   // ---------------------------------------------------------------------------
@@ -525,6 +579,7 @@
       nav.setAttribute(HIDDEN_NAV_ATTR, "true");
       document.documentElement.classList.add("gtasks-ext-tasks-sidebar");
       ensureTopBarMounted();
+      updateAccountButtonAvatar();
       if (!isLiveUpdate || !updateTabCountsInPlace(discovered)) {
         renderTabs();
       }
@@ -1149,6 +1204,10 @@
           --btn-hover-bg: #f1f3f4;
           --btn-hover-color: #202124;
           --fade-color: #ffffff;
+          --menu-bg: #ffffff;
+          --menu-border: #dadce0;
+          --menu-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
+          --menu-muted: #5f6368;
           font-family: "Google Sans", Roboto, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
         }
 
@@ -1165,6 +1224,10 @@
             --btn-hover-bg: #2d2e31;
             --btn-hover-color: #e8eaed;
             --fade-color: #1b1b1b;
+            --menu-bg: #28292c;
+            --menu-border: #3c4043;
+            --menu-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+            --menu-muted: #9aa0a6;
           }
         }
 
@@ -1331,6 +1394,97 @@
           height: 16px;
           fill: currentColor;
         }
+
+        .icon-btn img.avatar {
+          width: 20px;
+          height: 20px;
+          border-radius: 50%;
+          object-fit: cover;
+          display: block;
+        }
+
+        .account-menu {
+          position: fixed;
+          top: 40px;
+          right: 6px;
+          min-width: 210px;
+          max-width: calc(100vw - 12px);
+          background: var(--menu-bg);
+          border: 1px solid var(--menu-border);
+          border-radius: 10px;
+          box-shadow: var(--menu-shadow);
+          padding: 6px 0;
+          z-index: 10;
+          display: none;
+          color: var(--tab-hover-text);
+          font-size: 12.5px;
+        }
+
+        .account-menu.open {
+          display: block;
+        }
+
+        .account-header {
+          padding: 6px 12px 8px;
+          border-bottom: 1px solid var(--menu-border);
+          margin-bottom: 4px;
+        }
+
+        .account-name {
+          font-weight: 600;
+          font-size: 12.5px;
+          color: var(--tab-hover-text);
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+
+        .account-email {
+          font-size: 11px;
+          color: var(--menu-muted);
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          margin-top: 1px;
+        }
+
+        .account-item {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          width: 100%;
+          padding: 7px 12px;
+          border: none;
+          background: transparent;
+          color: var(--tab-hover-text);
+          font-family: inherit;
+          font-size: 12.5px;
+          text-align: left;
+          cursor: pointer;
+          gap: 8px;
+        }
+
+        .account-item:hover {
+          background: var(--tab-hover-bg);
+        }
+
+        .account-item.current {
+          color: var(--tab-active-text);
+          font-weight: 600;
+        }
+
+        .account-item svg {
+          width: 15px;
+          height: 15px;
+          fill: currentColor;
+          flex-shrink: 0;
+        }
+
+        .account-sep {
+          height: 1px;
+          background: var(--menu-border);
+          margin: 4px 0;
+        }
     `;
 
     const barEl = document.createElement("div");
@@ -1367,14 +1521,33 @@
       )
     );
 
+    accountBtn = document.createElement("button");
+    accountBtn.className = "icon-btn";
+    accountBtn.id = "btn-account";
+    accountBtn.title = "Switch Google account";
+    accountBtn.setAttribute("aria-label", "Switch Google account");
+    accountBtn.setAttribute("aria-haspopup", "menu");
+    accountBtn.setAttribute("aria-expanded", "false");
+    accountBtn.appendChild(
+      createSvgIcon(
+        "M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 4c1.93 0 3.5 1.57 3.5 3.5S13.93 13 12 13s-3.5-1.57-3.5-3.5S10.07 6 12 6zm0 14c-2.03 0-4.43-.82-6.14-2.88C7.55 15.8 9.68 15 12 15s4.45.8 6.14 2.12C16.43 19.18 14.03 20 12 20z"
+      )
+    );
+
     actionsEl.appendChild(newListBtn);
     actionsEl.appendChild(refreshBtn);
+    actionsEl.appendChild(accountBtn);
+
+    accountMenu = document.createElement("div");
+    accountMenu.className = "account-menu";
+    accountMenu.setAttribute("role", "menu");
 
     barEl.appendChild(scrollWrapper);
     barEl.appendChild(actionsEl);
 
     shadowRoot.appendChild(styleEl);
     shadowRoot.appendChild(barEl);
+    shadowRoot.appendChild(accountMenu);
 
     barEl.addEventListener(
       "wheel",
@@ -1426,15 +1599,145 @@
     );
 
     shadowRoot.getElementById("btn-new-list").addEventListener("click", () => {
+      closeAccountMenu();
       triggerCreateNewList();
     });
 
     shadowRoot.getElementById("btn-refresh-lists").addEventListener("click", () => {
+      closeAccountMenu();
       syncTaskLists();
+    });
+
+    accountBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      toggleAccountMenu();
+    });
+
+    document.addEventListener("click", (e) => {
+      if (!accountMenu || !accountMenu.classList.contains("open")) return;
+      const path = e.composedPath ? e.composedPath() : [];
+      if (!path.includes(accountMenu) && !path.includes(accountBtn)) {
+        closeAccountMenu();
+      }
+    });
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && accountMenu && accountMenu.classList.contains("open")) {
+        closeAccountMenu();
+      }
     });
 
     document.body.prepend(host);
     document.documentElement.classList.add("gtasks-ext-has-topbar");
+    updateAccountButtonAvatar();
+  }
+
+  function updateAccountButtonAvatar() {
+    if (!accountBtn) return;
+    const info = getGoogleAccountInfo();
+    if (info.email) {
+      accountBtn.title = info.name
+        ? `Switch Google account (${info.name} — ${info.email})`
+        : `Switch Google account (${info.email})`;
+    }
+    if (info.avatarUrl && !accountBtn.querySelector("img.avatar")) {
+      const img = document.createElement("img");
+      img.className = "avatar";
+      img.src = info.avatarUrl;
+      img.alt = info.name || "Google Account";
+      img.referrerPolicy = "no-referrer";
+      accountBtn.replaceChildren(img);
+    }
+  }
+
+  function closeAccountMenu() {
+    if (!accountMenu || !accountBtn) return;
+    accountMenu.classList.remove("open");
+    accountBtn.setAttribute("aria-expanded", "false");
+  }
+
+  function toggleAccountMenu() {
+    if (!accountMenu || !accountBtn) return;
+    if (accountMenu.classList.contains("open")) {
+      closeAccountMenu();
+      return;
+    }
+    renderAccountMenu();
+    accountMenu.classList.add("open");
+    accountBtn.setAttribute("aria-expanded", "true");
+  }
+
+  function renderAccountMenu() {
+    if (!accountMenu) return;
+    accountMenu.replaceChildren();
+    const info = getGoogleAccountInfo();
+    updateAccountButtonAvatar();
+
+    if (info.name || info.email) {
+      const header = document.createElement("div");
+      header.className = "account-header";
+      if (info.name) {
+        const nameEl = document.createElement("div");
+        nameEl.className = "account-name";
+        nameEl.textContent = info.name;
+        header.appendChild(nameEl);
+      }
+      if (info.email) {
+        const emailEl = document.createElement("div");
+        emailEl.className = "account-email";
+        emailEl.textContent = info.email;
+        header.appendChild(emailEl);
+      }
+      accountMenu.appendChild(header);
+    }
+
+    for (let idx = 0; idx < 4; idx++) {
+      const item = document.createElement("button");
+      item.className = "account-item";
+      item.setAttribute("role", "menuitemradio");
+      const isCurrent = idx === info.index;
+      item.setAttribute("aria-checked", isCurrent ? "true" : "false");
+      if (isCurrent) item.classList.add("current");
+
+      const label = document.createElement("span");
+      label.textContent =
+        isCurrent && info.email ? `Account ${idx + 1} (current)` : `Account ${idx + 1} (/u/${idx})`;
+      item.appendChild(label);
+
+      if (isCurrent) {
+        item.appendChild(
+          createSvgIcon("M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z", true)
+        );
+      }
+
+      item.addEventListener("click", () => {
+        closeAccountMenu();
+        if (!isCurrent) {
+          switchToAccountIndex(idx);
+        }
+      });
+
+      accountMenu.appendChild(item);
+    }
+
+    const sep = document.createElement("div");
+    sep.className = "account-sep";
+    accountMenu.appendChild(sep);
+
+    const chooserBtn = document.createElement("button");
+    chooserBtn.className = "account-item";
+    chooserBtn.setAttribute("role", "menuitem");
+    const chooserLabel = document.createElement("span");
+    chooserLabel.textContent = "Choose / Add account…";
+    chooserBtn.appendChild(chooserLabel);
+    chooserBtn.appendChild(
+      createSvgIcon("M15 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm-9-2V7H4v3H1v2h3v3h2v-3h3v-2H6zm9 4c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z", true)
+    );
+    chooserBtn.addEventListener("click", () => {
+      closeAccountMenu();
+      openGoogleAccountChooser();
+    });
+    accountMenu.appendChild(chooserBtn);
   }
 
   function updateScrollFades() {
