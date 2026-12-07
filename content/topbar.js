@@ -1259,6 +1259,7 @@
   }
 
   function watchForDialogCloseAndResync() {
+    const previousNames = new Set(lists.map((l) => l.name));
     let sawDialog = false;
     const observer = new MutationObserver(() => {
       const dialog = document.querySelector('[role="dialog"], [aria-modal="true"]');
@@ -1266,7 +1267,21 @@
         sawDialog = true;
       } else if (sawDialog) {
         observer.disconnect();
-        setTimeout(() => syncTaskLists(), 350);
+        setTimeout(() => {
+          cachedBoard = null;
+          cachedCards = [];
+          syncTaskLists();
+          // If a brand-new list was just created, switch to it cleanly
+          const created = lists.find((l) => !l.isStarred && !previousNames.has(l.name));
+          if (created) {
+            activeListName = created.name;
+            saveActiveList(activeListName);
+            updateActiveTabUI();
+            if (isTasksWebAppMode()) {
+              applySingleCardView(created.name, true);
+            }
+          }
+        }, 350);
       }
     });
     observer.observe(document.body, {
@@ -2068,8 +2083,17 @@
           if (!document.querySelector(`[${HIDDEN_NAV_ATTR}="true"]`)) {
             ensureNavHidden();
           }
-          if (activeListName && !document.querySelector(`[${ACTIVE_CARD_ATTR}="true"]`)) {
-            applySingleCardView(activeListName);
+          if (activeListName) {
+            const missingActive = !document.querySelector(`[${ACTIVE_CARD_ATTR}="true"]`);
+            const boardChanged =
+              cachedBoard &&
+              cachedBoard.isConnected &&
+              Array.from(cachedBoard.children).some(
+                (ch) => !ch.hasAttribute(ACTIVE_CARD_ATTR) && !ch.hasAttribute(HIDDEN_CARD_ATTR)
+              );
+            if (missingActive || boardChanged) {
+              applySingleCardView(activeListName, true);
+            }
           }
         }
       } else {
