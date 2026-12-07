@@ -2,6 +2,8 @@
 
 A lightweight Firefox / Floorp sidebar extension for Google Tasks that follows your system dark/light theme and replaces the task-list drawer/dropdown with a scrollable, reorderable top tab bar.
 
+**[Install from Firefox Add-ons (AMO)](https://addons.mozilla.org/en-US/firefox/addon/google-tasks-sidebar-tabs/)**
+
 | Dark Mode | Light Mode |
 | :---: | :---: |
 | ![Dark Mode](screenshots/dark.png) | ![Light Mode](screenshots/light.png) |
@@ -28,19 +30,19 @@ A lightweight Firefox / Floorp sidebar extension for Google Tasks that follows y
 - `content/topbar.js` — Discovers task lists, renders the Shadow DOM scrollable top bar, and handles instant list switching & live count syncing.
 - `icons/icon.svg` — Extension icon.
 
-## How to Load in Floorp / Firefox
+## Installation
 
-### Option 1: Temporary Add-on (Fastest for testing)
-1. Open `about:debugging#/runtime/this-firefox` in Floorp.
+### Recommended: Firefox Add-ons Store
+1. Install directly from **[Firefox Add-ons (AMO)](https://addons.mozilla.org/en-US/firefox/addon/google-tasks-sidebar-tabs/)** in Firefox or Floorp.
+2. Open Google Tasks using either:
+   - **Floorp Web Panel (Recommended — single clean header + native Container support):** Click **`+`** in Floorp's sidebar → **Web Panel** → `https://tasks.google.com/tasks/`. The extension automatically enhances it with the dark/light theme and scrollable tab bar.
+   - **Extension Sidebar:** Click the **Google Tasks** toolbar button (or select **Google Tasks** in the Firefox/Floorp sidebar).
+
+### Development / Local Install
+1. Open `about:debugging#/runtime/this-firefox`.
 2. Click **Load Temporary Add-on…** and select `manifest.json`.
-3. Use either:
-   - **Floorp Web Panel (Recommended — single clean header):** Click **`+`** in Floorp's sidebar → **Web Panel** → `https://tasks.google.com/tasks/`
-   - **Extension Sidebar:** Click the **Google Tasks** toolbar button.
-
-### Option 2: Permanent Local Install in Floorp
-1. Package the extension into an `.xpi` from inside `/home/asher/google_tasks_extension/`:
+3. To build an `.xpi` package locally, run:
    ```bash
-   zip -r ../google-tasks-sidebar.xpi manifest.json background.js icons sidebar content
+   ./package.sh
    ```
-2. In Floorp, open `about:config` and set `xpinstall.signatures.required` to `false`.
-3. Open `about:addons`, click the gear icon, choose **Install Add-on From File…**, and select `google-tasks-sidebar.xpi`.
+   The packaged archive is written to `dist/google-tasks-sidebar-<version>.xpi`.
