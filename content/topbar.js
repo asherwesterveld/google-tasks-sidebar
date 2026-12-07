@@ -68,8 +68,12 @@
     }
   }
 
-  function getGoogleAccountInfo() {
-    const accountEl = document.querySelector(
+  const ACCOUNTS_CACHE_KEY = "gtasks_ext_accounts_v1";
+  let discoveredAccounts = null; // [{ index, name, email, avatarUrl }]
+  let accountsDiscoveryPromise = null;
+
+  function parseAccountFromDoc(doc, idx) {
+    const accountEl = doc.querySelector(
       'a[aria-label*="Google Account"], button[aria-label*="Google Account"]'
     );
     let name = "";
@@ -78,19 +82,136 @@
 
     if (accountEl) {
       const label = accountEl.getAttribute("aria-label") || "";
-      // Format: "Google Account: Name (email@example.com)" or "Google Account: Name\n(email@example.com)"
       const emailMatch = label.match(/\(([^)@\s]+@[^)\s]+)\)/);
       if (emailMatch) email = emailMatch[1];
       const nameMatch = label.match(/Google Account:\s*([^\n(]+)/i);
       if (nameMatch) name = nameMatch[1].trim();
 
       const img = accountEl.querySelector("img");
-      if (img && img.src && /^https?:\/\//i.test(img.src)) {
-        avatarUrl = img.src;
+      if (img) {
+        const src = img.getAttribute("src") || img.src || "";
+        if (/^https?:\/\//i.test(src)) avatarUrl = src;
       }
     }
 
-    return { name, email, avatarUrl, index: getCurrentAccountIndex() };
+    return { index: idx, name, email, avatarUrl };
+  }
+
+  function getGoogleAccountInfo() {
+    return parseAccountFromDoc(document, getCurrentAccountIndex());
+  }
+
+  function loadCachedAccounts() {
+    try {
+      const raw = window.sessionStorage.getItem(ACCOUNTS_CACHE_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+    } catch (_) {
+      // ignore
+    }
+    return null;
+  }
+
+  function saveCachedAccounts(accounts) {
+    try {
+      window.sessionStorage.setItem(ACCOUNTS_CACHE_KEY, JSON.stringify(accounts));
+    } catch (_) {
+      // ignore
+    }
+  }
+
+  async function probeAccountAtIndex(idx) {
+    try {
+      const url = `https://tasks.google.com/u/${idx}/tasks/`;
+      const res = await fetch(url, { credentials: "include", redirect: "follow" });
+      if (!res.ok) return null;
+      // If Google redirected to accounts.google.com (sign-in) or away from /u/{idx}/ (for idx > 0), slot is unused
+      const finalUrl = res.url || "";
+      if (/accounts\.google\.com/i.test(finalUrl)) return null;
+      if (idx > 0 && !finalUrl.includes(`/u/${idx}/`)) return null;
+
+      const html = await res.text();
+      const doc = new DOMParser().parseFromString(html, "text/html");
+      const info = parseAccountFromDoc(doc, idx);
+
+      // Fallback regex if OneBar avatar/email is embedded in script data
+      if (!info.email) {
+        const labelMatch = html.match(/Google Account:\s*([^"<\n(]+)\s*\(([^)@\s"]+@[a-zA-Z0-9.-]+)\)/i);
+        if (labelMatch) {
+          info.name = labelMatch[1].trim();
+          info.email = labelMatch[2].trim();
+        }
+      }
+      if (!info.avatarUrl) {
+        const avatarMatch = html.match(/https:\/\/lh[0-9]+\.googleusercontent\.com\/ogw\/[^"'\s\\]+/);
+        if (avatarMatch) {
+          info.avatarUrl = avatarMatch[0].replace(/\\u003d/g, "=").replace(/\\\//g, "/");
+        }
+      }
+
+      if (!info.email && !info.name) return null;
+      return info;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  async function discoverSignedInAccounts(forceRefresh = false) {
+    if (!forceRefresh && discoveredAccounts && discoveredAccounts.length > 0) {
+      return discoveredAccounts;
+    }
+    if (!forceRefresh) {
+      const cached = loadCachedAccounts();
+      if (cached) {
+        discoveredAccounts = cached;
+        return discoveredAccounts;
+      }
+    }
+    if (accountsDiscoveryPromise) return accountsDiscoveryPromise;
+
+    accountsDiscoveryPromise = (async () => {
+      const current = getGoogleAccountInfo();
+      const found = [];
+      const seenEmails = new Set();
+
+      const MAX_SLOTS = 8;
+      for (let idx = 0; idx < MAX_SLOTS; idx++) {
+        let info;
+        if (idx === current.index && (current.email || current.name)) {
+          info = current;
+        } else {
+          info = await probeAccountAtIndex(idx);
+        }
+
+        if (!info) {
+          // Stop once we hit the first unused slot past the current account
+          if (idx > current.index) break;
+          continue;
+        }
+
+        const key = (info.email || info.name).toLowerCase();
+        if (seenEmails.has(key)) {
+          // Google redirected an unused /u/N/ slot back to an already-seen account (e.g. u/0)
+          break;
+        }
+        seenEmails.add(key);
+        found.push(info);
+      }
+
+      if (found.length === 0 && (current.email || current.name)) {
+        found.push(current);
+      }
+
+      discoveredAccounts = found;
+      if (found.length > 0) {
+        saveCachedAccounts(found);
+      }
+      accountsDiscoveryPromise = null;
+      return discoveredAccounts;
+    })();
+
+    return accountsDiscoveryPromise;
   }
 
   function switchToAccountIndex(idx) {
@@ -101,6 +222,9 @@
   }
 
   function openGoogleAccountChooser() {
+    try {
+      window.sessionStorage.removeItem(ACCOUNTS_CACHE_KEY);
+    } catch (_) {}
     const continueUrl = encodeURIComponent(
       isEmbedMode()
         ? "https://tasks.google.com/embed/?origin=https://calendar.google.com&fullWidth=1"
@@ -1407,7 +1531,7 @@
           position: fixed;
           top: 40px;
           right: 6px;
-          min-width: 210px;
+          min-width: 235px;
           max-width: calc(100vw - 12px);
           background: var(--menu-bg);
           border: 1px solid var(--menu-border);
@@ -1424,34 +1548,9 @@
           display: block;
         }
 
-        .account-header {
-          padding: 6px 12px 8px;
-          border-bottom: 1px solid var(--menu-border);
-          margin-bottom: 4px;
-        }
-
-        .account-name {
-          font-weight: 600;
-          font-size: 12.5px;
-          color: var(--tab-hover-text);
-          white-space: nowrap;
-          overflow: hidden;
-          text-overflow: ellipsis;
-        }
-
-        .account-email {
-          font-size: 11px;
-          color: var(--menu-muted);
-          white-space: nowrap;
-          overflow: hidden;
-          text-overflow: ellipsis;
-          margin-top: 1px;
-        }
-
         .account-item {
           display: flex;
           align-items: center;
-          justify-content: space-between;
           width: 100%;
           padding: 7px 12px;
           border: none;
@@ -1461,7 +1560,7 @@
           font-size: 12.5px;
           text-align: left;
           cursor: pointer;
-          gap: 8px;
+          gap: 10px;
         }
 
         .account-item:hover {
@@ -1470,7 +1569,58 @@
 
         .account-item.current {
           color: var(--tab-active-text);
+        }
+
+        .account-avatar {
+          width: 24px;
+          height: 24px;
+          border-radius: 50%;
+          object-fit: cover;
+          flex-shrink: 0;
+          display: block;
+        }
+
+        .account-initial {
+          width: 24px;
+          height: 24px;
+          border-radius: 50%;
+          flex-shrink: 0;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          background: var(--tab-active-bg);
+          color: var(--tab-active-text);
+          font-size: 11.5px;
           font-weight: 600;
+          text-transform: uppercase;
+        }
+
+        .account-meta {
+          flex: 1 1 auto;
+          min-width: 0;
+        }
+
+        .account-name {
+          font-weight: 600;
+          font-size: 12.5px;
+          color: var(--tab-hover-text);
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          line-height: 1.25;
+        }
+
+        .account-item.current .account-name {
+          color: var(--tab-active-text);
+        }
+
+        .account-email {
+          font-size: 11px;
+          color: var(--menu-muted);
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          line-height: 1.25;
         }
 
         .account-item svg {
@@ -1478,6 +1628,12 @@
           height: 15px;
           fill: currentColor;
           flex-shrink: 0;
+        }
+
+        .account-status {
+          padding: 5px 12px;
+          font-size: 11px;
+          color: var(--menu-muted);
         }
 
         .account-sep {
@@ -1662,47 +1818,69 @@
       closeAccountMenu();
       return;
     }
-    renderAccountMenu();
+    const hasAccounts = Boolean(discoveredAccounts && discoveredAccounts.length > 0);
+    renderAccountMenu(!hasAccounts);
     accountMenu.classList.add("open");
     accountBtn.setAttribute("aria-expanded", "true");
+
+    if (!hasAccounts) {
+      discoverSignedInAccounts(false).then(() => {
+        if (accountMenu && accountMenu.classList.contains("open")) {
+          renderAccountMenu(false);
+        }
+      });
+    }
   }
 
-  function renderAccountMenu() {
+  function renderAccountMenu(isLoading = false) {
     if (!accountMenu) return;
     accountMenu.replaceChildren();
-    const info = getGoogleAccountInfo();
+    const current = getGoogleAccountInfo();
     updateAccountButtonAvatar();
 
-    if (info.name || info.email) {
-      const header = document.createElement("div");
-      header.className = "account-header";
-      if (info.name) {
-        const nameEl = document.createElement("div");
-        nameEl.className = "account-name";
-        nameEl.textContent = info.name;
-        header.appendChild(nameEl);
-      }
-      if (info.email) {
-        const emailEl = document.createElement("div");
-        emailEl.className = "account-email";
-        emailEl.textContent = info.email;
-        header.appendChild(emailEl);
-      }
-      accountMenu.appendChild(header);
-    }
+    const accountsToShow =
+      discoveredAccounts && discoveredAccounts.length > 0
+        ? discoveredAccounts
+        : current.email || current.name
+          ? [current]
+          : [];
 
-    for (let idx = 0; idx < 4; idx++) {
+    for (const acc of accountsToShow) {
       const item = document.createElement("button");
       item.className = "account-item";
       item.setAttribute("role", "menuitemradio");
-      const isCurrent = idx === info.index;
+      const isCurrent = acc.index === current.index;
       item.setAttribute("aria-checked", isCurrent ? "true" : "false");
       if (isCurrent) item.classList.add("current");
 
-      const label = document.createElement("span");
-      label.textContent =
-        isCurrent && info.email ? `Account ${idx + 1} (current)` : `Account ${idx + 1} (/u/${idx})`;
-      item.appendChild(label);
+      if (acc.avatarUrl) {
+        const img = document.createElement("img");
+        img.className = "account-avatar";
+        img.src = acc.avatarUrl;
+        img.alt = acc.name || acc.email || `Account ${acc.index + 1}`;
+        img.referrerPolicy = "no-referrer";
+        item.appendChild(img);
+      } else {
+        const initial = document.createElement("span");
+        initial.className = "account-initial";
+        initial.textContent = (acc.name || acc.email || String(acc.index + 1)).charAt(0);
+        item.appendChild(initial);
+      }
+
+      const meta = document.createElement("div");
+      meta.className = "account-meta";
+      const nameEl = document.createElement("div");
+      nameEl.className = "account-name";
+      nameEl.textContent = acc.name || acc.email || `Account ${acc.index + 1}`;
+      meta.appendChild(nameEl);
+
+      if (acc.email && acc.name) {
+        const emailEl = document.createElement("div");
+        emailEl.className = "account-email";
+        emailEl.textContent = acc.email;
+        meta.appendChild(emailEl);
+      }
+      item.appendChild(meta);
 
       if (isCurrent) {
         item.appendChild(
@@ -1713,11 +1891,18 @@
       item.addEventListener("click", () => {
         closeAccountMenu();
         if (!isCurrent) {
-          switchToAccountIndex(idx);
+          switchToAccountIndex(acc.index);
         }
       });
 
       accountMenu.appendChild(item);
+    }
+
+    if (isLoading) {
+      const status = document.createElement("div");
+      status.className = "account-status";
+      status.textContent = "Checking signed-in accounts…";
+      accountMenu.appendChild(status);
     }
 
     const sep = document.createElement("div");
@@ -1727,12 +1912,19 @@
     const chooserBtn = document.createElement("button");
     chooserBtn.className = "account-item";
     chooserBtn.setAttribute("role", "menuitem");
-    const chooserLabel = document.createElement("span");
-    chooserLabel.textContent = "Choose / Add account…";
-    chooserBtn.appendChild(chooserLabel);
+    const chooserMeta = document.createElement("div");
+    chooserMeta.className = "account-meta";
+    const chooserLabel = document.createElement("div");
+    chooserLabel.className = "account-name";
+    chooserLabel.textContent = "Add / manage accounts…";
+    chooserMeta.appendChild(chooserLabel);
     chooserBtn.appendChild(
-      createSvgIcon("M15 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm-9-2V7H4v3H1v2h3v3h2v-3h3v-2H6zm9 4c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z", true)
+      createSvgIcon(
+        "M15 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm-9-2V7H4v3H1v2h3v3h2v-3h3v-2H6zm9 4c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z",
+        true
+      )
     );
+    chooserBtn.appendChild(chooserMeta);
     chooserBtn.addEventListener("click", () => {
       closeAccountMenu();
       openGoogleAccountChooser();
@@ -1855,6 +2047,11 @@
     };
 
     tryInit();
+
+    // Warm the signed-in accounts cache in the background shortly after initial load
+    setTimeout(() => {
+      discoverSignedInAccounts(false);
+    }, 1500);
 
     const handleBodyMutations = () => {
       bodyMutationQueued = false;
