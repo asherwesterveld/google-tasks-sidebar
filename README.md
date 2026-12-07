@@ -1,6 +1,12 @@
 # Google Tasks Sidebar (Themed + Scrollable Tabs)
 
-A lightweight Firefox / Floorp sidebar extension for Google Tasks that:
+A lightweight Firefox / Floorp sidebar extension for Google Tasks that follows your system dark/light theme and replaces the task-list drawer/dropdown with a scrollable, reorderable top tab bar.
+
+| Dark Mode | Light Mode |
+| :---: | :---: |
+| ![Dark Mode](screenshots/dark.png) | ![Light Mode](screenshots/light.png) |
+
+## Features
 
 - Uses your existing Google session directly (`tasks.google.com/tasks/` and `tasks.google.com/embed/`) with zero OAuth/API setup.
 - Automatically follows your system/browser **Light & Dark theme** (`prefers-color-scheme`) — using Google's native dark theme when available and applying a smart Material Dark fallback otherwise.
